@@ -48,6 +48,34 @@
   .btn:focus-visible, .touch button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   .keys { font-size: 12px; color: var(--muted); line-height: 1.9; margin: 0; padding: 0; list-style: none; }
   kbd { font-family: "Geist Mono", monospace; font-size: 11px; background: #1d2230; border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; color: var(--text); }
+  .perk-overlay { gap: 10px; background: rgba(7, 8, 12, 0.9); }
+  .perk-overlay h2 { font-size: 22px; }
+  .perk-cards { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 300px; }
+  .perk-card {
+    --perk: var(--accent);
+    display: flex; gap: 10px; align-items: flex-start; width: 100%; text-align: left;
+    font: inherit; color: var(--text); background: var(--panel);
+    border: 1px solid var(--line); border-left: 3px solid var(--perk); border-radius: 10px;
+    padding: 10px 12px; cursor: pointer; transition: background 120ms, border-color 120ms, transform 120ms;
+  }
+  .perk-card:hover, .perk-card:focus-visible { background: #1b2130; border-color: var(--perk); outline: none; transform: translateX(2px); }
+  .perk-card kbd { flex-shrink: 0; margin-top: 1px; }
+  .perk-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .perk-name { font-weight: 600; font-size: 14px; color: var(--perk); }
+  .perk-desc { font-size: 12px; line-height: 1.4; color: var(--muted); }
+  .perk-stack { font-size: 11px; color: var(--muted); font-family: "Geist Mono", monospace; }
+  .perk-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+  .perk-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .perk-list .dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+  .perk-list .name { display: flex; align-items: center; gap: 6px; }
+  .perk-list .val { font-family: "Geist Mono", monospace; color: var(--muted); }
+  .perk-empty { font-size: 12px; color: var(--muted); margin: 0; }
+  .toast {
+    position: absolute; left: 50%; top: 14px; transform: translate(-50%, -6px); pointer-events: none;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px;
+    font-size: 12px; font-weight: 600; white-space: nowrap; opacity: 0; transition: opacity 160ms, transform 160ms;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
   .touch { display: none; gap: 8px; width: 100%; max-width: 420px; }
   .touch button {
     flex: 1; font: inherit; font-size: 18px; color: var(--text); background: var(--panel);
@@ -63,7 +91,7 @@
     .hold-col .panel { flex: 1; }
     .next-col .controls-panel { display: none; }
     .board-wrap { justify-self: center; }
-    .keys-panel { display: none; }
+    .keys-panel, .perks-panel { display: none; }
     .stat-value { font-size: 16px; }
   }
   @media (pointer: coarse), (max-width: 640px) { .touch { display: flex; } }
@@ -83,6 +111,11 @@
         <div class="stat"><span class="label" style="margin:0">Lines</span><span class="stat-value" id="lines">0</span></div>
         <div class="stat"><span class="label" style="margin:0">Best</span><span class="stat-value" id="best">0</span></div>
       </section>
+      <section class="panel perks-panel" aria-label="Active perks">
+        <p class="label">Perks</p>
+        <ul class="perk-list" id="perk-list"></ul>
+        <p class="perk-empty" id="perk-empty">Clear a level to earn one.</p>
+      </section>
     </div>
 
     <div class="board-wrap">
@@ -92,6 +125,12 @@
         <p id="ov-text">Clear lines. Stack smart. Don&apos;t top out.</p>
         <button class="btn" id="ov-btn" type="button">Start game</button>
       </div>
+      <div class="overlay perk-overlay" id="perk-overlay" role="dialog" aria-modal="true" aria-labelledby="perk-title" hidden>
+        <h2 id="perk-title">LEVEL UP</h2>
+        <p>Choose a perk</p>
+        <div class="perk-cards" id="perk-cards"></div>
+      </div>
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
     </div>
 
     <div class="side next-col">
@@ -108,6 +147,8 @@
           <li><kbd>&uarr;</kbd> <kbd>X</kbd> Rotate</li>
           <li><kbd>Z</kbd> Rotate left</li>
           <li><kbd>C</kbd> <kbd>Shift</kbd> Hold</li>
+          <li><kbd>E</kbd> Erase row</li>
+          <li><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> Pick perk</li>
           <li><kbd>P</kbd> <kbd>Esc</kbd> Pause</li>
         </ul>
       </section>
@@ -121,6 +162,7 @@
     <button type="button" data-act="rotate" aria-label="Rotate">&#8635;</button>
     <button type="button" data-act="hard" class="wide" aria-label="Hard drop">Drop</button>
     <button type="button" data-act="hold" class="wide" aria-label="Hold piece">Hold</button>
+    <button type="button" data-act="erase" class="wide" id="erase-btn" aria-label="Erase bottom row" hidden>Erase</button>
   </div>
 
 <script>
@@ -167,6 +209,27 @@
   const boardCv = $("board"), holdCv = $("hold"), nextCv = $("next");
   const bctx = boardCv.getContext("2d"), hctx = holdCv.getContext("2d"), nctx = nextCv.getContext("2d");
   const overlay = $("overlay"), ovTitle = $("ov-title"), ovText = $("ov-text"), ovBtn = $("ov-btn");
+  const perkOverlay = $("perk-overlay"), perkTitle = $("perk-title"), perkCards = $("perk-cards");
+  const perkList = $("perk-list"), perkEmpty = $("perk-empty"), eraseBtn = $("erase-btn"), toastEl = $("toast");
+
+  const PERKS = [
+    { id: "slow", name: "Slow Time", color: "#22d3ee", desc: "Pieces fall 25% slower.", apply: () => { S.mods.gravity *= 1.25; } },
+    { id: "score", name: "Score Surge", color: "#facc15", desc: "+50% points from line clears.", apply: () => { S.mods.score += 0.5; } },
+    { id: "steady", name: "Steady Hands", color: "#22c55e", desc: "+300ms before a grounded piece locks.", apply: () => { S.mods.lockBonus += 300; } },
+    { id: "eraser", name: "Line Eraser", color: "#f97316", desc: "+2 charges. Press E to wipe the bottom row.", apply: () => { S.mods.erasers += 2; } },
+    { id: "longbar", name: "Longbar Delivery", color: "#3b82f6", desc: "Your next 3 pieces are I pieces.", apply: () => { S.queue.unshift("I", "I", "I"); } },
+    { id: "demolish", name: "Demolition", color: "#ef4444", desc: "Instantly clear the bottom 4 rows.", apply: () => { removeBottomRows(4); } },
+    { id: "life", name: "Second Chance", color: "#a855f7", desc: "Survive one top-out. Clears the bottom 8 rows.", apply: () => { S.mods.lives++; } },
+  ];
+  const PERK_BY_ID = Object.fromEntries(PERKS.map((p) => [p.id, p]));
+
+  let toastTimer = 0;
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove("show"), 1600);
+  }
 
   let best = 0;
   try { best = Number(localStorage.getItem("tetris-best")) || 0; } catch {}
@@ -182,7 +245,32 @@
       score: 0, lines: 0, level: 1,
       dropTimer: 0, lockTimer: 0, lockResets: 0,
       clearing: null, status: "ready",
+      mods: { gravity: 1, score: 1, lockBonus: 0, erasers: 0, lives: 0 },
+      perkCounts: {}, offer: [], pendingPerk: false,
     };
+  }
+
+  function removeBottomRows(n) {
+    S.board = S.board.slice(0, ROWS - n);
+    while (S.board.length < ROWS) S.board.unshift(Array(COLS).fill(null));
+    const p = S.current;
+    if (p) for (let i = 0; i < 4 && collides(p.type, p.rot, p.x, p.y); i++) p.y--;
+  }
+
+  function useLife() {
+    if (S.mods.lives <= 0) return false;
+    S.mods.lives--;
+    removeBottomRows(8);
+    toast("Second Chance used");
+    return true;
+  }
+
+  function useEraser() {
+    if (S.mods.erasers <= 0) return;
+    S.mods.erasers--;
+    removeBottomRows(1);
+    toast("Row erased");
+    updateStats();
   }
 
   function refillQueue() {
@@ -214,7 +302,10 @@
     const n = SHAPES[type].length;
     S.current = { type, rot: 0, x: Math.floor((COLS - n) / 2), y: type === "I" ? -1 : 0 };
     S.dropTimer = 0; S.lockTimer = 0; S.lockResets = 0;
-    if (collides(type, 0, S.current.x, S.current.y)) gameOver();
+    if (collides(type, 0, S.current.x, S.current.y)) {
+      if (!useLife() || collides(type, 0, S.current.x, S.current.y)) gameOver();
+      else updateStats();
+    }
   }
 
   const grounded = () => { const p = S.current; return collides(p.type, p.rot, p.x, p.y + 1); };
@@ -271,14 +362,19 @@
     }
     S.current = null;
     S.canHold = true;
-    if (toppedOut) { gameOver(); return; }
+    if (toppedOut) {
+      if (useLife()) { spawn(); updateStats(); } else gameOver();
+      return;
+    }
 
     const full = [];
     for (let r = 0; r < ROWS; r++) if (S.board[r].every(Boolean)) full.push(r);
     if (full.length) {
-      S.score += LINE_SCORES[full.length] * S.level;
+      S.score += Math.round(LINE_SCORES[full.length] * S.level * S.mods.score);
       S.lines += full.length;
+      const prevLevel = S.level;
       S.level = Math.floor(S.lines / 10) + 1;
+      if (S.level > prevLevel) S.pendingPerk = true;
       S.clearing = { rows: full, t: 0 };
     } else {
       spawn();
@@ -286,7 +382,63 @@
     updateStats();
   }
 
-  const gravityInterval = () => Math.pow(0.8 - (S.level - 1) * 0.007, S.level - 1) * 1000;
+  const gravityInterval = () => Math.pow(0.8 - (S.level - 1) * 0.007, S.level - 1) * 1000 * S.mods.gravity;
+  const lockDelay = () => LOCK_DELAY + S.mods.lockBonus;
+
+  // ---------- perks ----------
+  function openPerks() {
+    S.status = "perk";
+    input.left = input.right = input.soft = false; input.hDir = 0;
+    const pool = PERKS.slice();
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    S.offer = pool.slice(0, 3);
+    perkTitle.textContent = `LEVEL ${S.level}`;
+    perkCards.replaceChildren(...S.offer.map((perk, i) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "perk-card";
+      btn.style.setProperty("--perk", perk.color);
+      const key = document.createElement("kbd");
+      key.textContent = String(i + 1);
+      const body = document.createElement("span");
+      body.className = "perk-body";
+      const name = document.createElement("span");
+      name.className = "perk-name";
+      name.textContent = perk.name;
+      const desc = document.createElement("span");
+      desc.className = "perk-desc";
+      desc.textContent = perk.desc;
+      body.append(name, desc);
+      const owned = S.perkCounts[perk.id];
+      if (owned) {
+        const stack = document.createElement("span");
+        stack.className = "perk-stack";
+        stack.textContent = `Owned ×${owned}`;
+        body.append(stack);
+      }
+      btn.append(key, body);
+      btn.addEventListener("click", () => choosePerk(i));
+      return btn;
+    }));
+    perkOverlay.hidden = false;
+    perkCards.firstChild.focus({ preventScroll: true });
+  }
+
+  function choosePerk(i) {
+    if (S.status !== "perk") return;
+    const perk = S.offer[i];
+    if (!perk) return;
+    perk.apply();
+    S.perkCounts[perk.id] = (S.perkCounts[perk.id] || 0) + 1;
+    perkOverlay.hidden = true;
+    S.status = "playing";
+    toast(perk.name);
+    spawn();
+    updateStats();
+  }
 
   // ---------- input ----------
   const input = { left: false, right: false, soft: false, hDir: 0, das: 0, arr: 0 };
@@ -301,6 +453,7 @@
       case "rotateL": rotate(-1); break;
       case "hard": hardDrop(); break;
       case "hold": holdPiece(); break;
+      case "erase": useEraser(); break;
     }
   }
   function release(act) {
@@ -312,10 +465,15 @@
   const KEYMAP = {
     ArrowLeft: "left", ArrowRight: "right", ArrowDown: "soft", ArrowUp: "rotate",
     KeyX: "rotate", KeyZ: "rotateL", ControlLeft: "rotateL", ControlRight: "rotateL",
-    Space: "hard", KeyC: "hold", ShiftLeft: "hold", ShiftRight: "hold",
+    Space: "hard", KeyC: "hold", ShiftLeft: "hold", ShiftRight: "hold", KeyE: "erase",
   };
+  const PERK_KEYS = { Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2 };
 
   document.addEventListener("keydown", (e) => {
+    if (S.status === "perk") {
+      if (e.code in PERK_KEYS) { e.preventDefault(); choosePerk(PERK_KEYS[e.code]); }
+      return;
+    }
     if (e.code === "KeyP" || e.code === "Escape") { togglePause(); e.preventDefault(); return; }
     if (e.code === "Enter" && S.status !== "playing") { primaryAction(); e.preventDefault(); return; }
     const act = KEYMAP[e.code];
@@ -344,6 +502,7 @@
     spawn();
     updateStats();
     overlay.hidden = true;
+    perkOverlay.hidden = true;
   }
 
   function togglePause() {
@@ -384,6 +543,29 @@
     $("level").textContent = S.level;
     $("lines").textContent = S.lines;
     $("best").textContent = Math.max(best, S.score).toLocaleString();
+
+    const owned = Object.keys(S.perkCounts);
+    perkEmpty.hidden = owned.length > 0;
+    perkList.replaceChildren(...owned.map((id) => {
+      const perk = PERK_BY_ID[id];
+      const li = document.createElement("li");
+      const name = document.createElement("span");
+      name.className = "name";
+      const dot = document.createElement("span");
+      dot.className = "dot";
+      dot.style.background = perk.color;
+      name.append(dot, perk.name);
+      const val = document.createElement("span");
+      val.className = "val";
+      val.textContent = id === "eraser" ? `${S.mods.erasers} left`
+        : id === "life" ? `${S.mods.lives} left`
+        : `×${S.perkCounts[id]}`;
+      li.append(name, val);
+      return li;
+    }));
+
+    eraseBtn.hidden = S.mods.erasers <= 0;
+    eraseBtn.textContent = `Erase ${S.mods.erasers}`;
   }
 
   // ---------- update ----------
@@ -397,7 +579,8 @@
         S.board = S.board.filter((_, r) => !set.has(r));
         while (S.board.length < ROWS) S.board.unshift(Array(COLS).fill(null));
         S.clearing = null;
-        spawn();
+        if (S.pendingPerk) { S.pendingPerk = false; openPerks(); }
+        else spawn();
       }
       return;
     }
@@ -421,7 +604,7 @@
 
     if (grounded()) {
       S.lockTimer += dt;
-      if (S.lockTimer >= LOCK_DELAY) lock();
+      if (S.lockTimer >= lockDelay()) lock();
     } else {
       S.lockTimer = 0;
     }
@@ -478,7 +661,7 @@
         bctx.strokeRect(px + 1.75, py + 1.75, cell - 3.5, cell - 3.5);
         bctx.globalAlpha = 1;
       }
-      const lockFade = grounded() ? 1 - 0.35 * (S.lockTimer / LOCK_DELAY) : 1;
+      const lockFade = grounded() ? 1 - 0.35 * (S.lockTimer / lockDelay()) : 1;
       for (let r = 0; r < m.length; r++) for (let c = 0; c < m.length; c++) {
         if (!m[r][c] || p.y + r < 0) continue;
         drawCell(bctx, (p.x + c) * cell, (p.y + r) * cell, cell, color, lockFade);
