@@ -3,8 +3,8 @@ import type { Metadata, Viewport } from 'next'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'v0 App',
-  description: 'Created with v0',
+  title: 'Tetris | IT 215 Project',
+  description: 'A browser version of Tetris built for IT 215.',
   generator: 'v0.app',
   icons: {
     icon: [
