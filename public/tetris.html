@@ -363,7 +363,7 @@
     S.pieceCount++;
     S.current = {
       type, rot: 0, x: Math.floor((COLS - n) / 2), y: type === "I" ? -1 : 0,
-      invisible: S.pieceCount % 8 === 0,
+      invisible: S.pieceCount % 8 === 0, fadeProgress: 0,
     };
     S.dropTimer = 0; S.lockTimer = 0; S.lockResets = 0;
     if (collides(type, 0, S.current.x, S.current.y)) {
@@ -478,6 +478,7 @@
   }
 
   const gravityInterval = () => Math.pow(0.8 - (S.level - 1) * 0.007, S.level - 1) * 1000 * S.mods.gravity * (S.playerClass === "rush" ? 0.65 : S.playerClass === "turt" ? 1.4 : 1);
+  const invisibleFadeDuration = () => Math.max(650, 5000 / (1 + (S.level - 1) * 0.22));
   const lockDelay = () => LOCK_DELAY + S.mods.lockBonus;
 
   // ---------- perks ----------
@@ -758,6 +759,9 @@
     }
     updateFloorStatus();
     if (!S.current) return;
+    if (S.current.invisible && S.playerClass !== "seer") {
+      S.current.fadeProgress = Math.min(1, S.current.fadeProgress + dt / invisibleFadeDuration());
+    }
 
     if (input.hDir) {
       input.das += dt;
@@ -830,7 +834,8 @@
     }
 
     const p = S.current;
-    if (p && (!p.invisible || S.playerClass === "seer")) {
+    if (p) {
+      const visibility = p.invisible && S.playerClass !== "seer" ? 1 - p.fadeProgress : 1;
       const m = ROT[p.type][p.rot];
       let gy = p.y;
       while (!collides(p.type, p.rot, p.x, gy + 1)) gy++;
@@ -838,16 +843,16 @@
       for (let r = 0; r < m.length; r++) for (let c = 0; c < m.length; c++) {
         if (!m[r][c] || gy + r < 0) continue;
         const px = (p.x + c) * cell, py = (gy + r) * cell;
-        bctx.globalAlpha = 0.14; bctx.fillStyle = color;
+        bctx.globalAlpha = 0.14 * visibility; bctx.fillStyle = color;
         bctx.fillRect(px + 1, py + 1, cell - 2, cell - 2);
-        bctx.globalAlpha = 0.55; bctx.strokeStyle = color; bctx.lineWidth = 1.5;
+        bctx.globalAlpha = 0.55 * visibility; bctx.strokeStyle = color; bctx.lineWidth = 1.5;
         bctx.strokeRect(px + 1.75, py + 1.75, cell - 3.5, cell - 3.5);
         bctx.globalAlpha = 1;
       }
       const lockFade = grounded() ? 1 - 0.35 * (S.lockTimer / lockDelay()) : 1;
       for (let r = 0; r < m.length; r++) for (let c = 0; c < m.length; c++) {
         if (!m[r][c] || p.y + r < 0) continue;
-        drawCell(bctx, (p.x + c) * cell, (p.y + r) * cell, cell, color, lockFade);
+        drawCell(bctx, (p.x + c) * cell, (p.y + r) * cell, cell, color, lockFade * visibility);
       }
     }
   }
