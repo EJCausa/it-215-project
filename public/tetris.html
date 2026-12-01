@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Tetris</title>
 <style>
   :root {
@@ -48,6 +48,23 @@
   .btn:focus-visible, .touch button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   .keys { font-size: 12px; color: var(--muted); line-height: 1.9; margin: 0; padding: 0; list-style: none; }
   kbd { font-family: "Geist Mono", monospace; font-size: 11px; background: #1d2230; border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; color: var(--text); }
+  .class-picker { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 300px; }
+  .class-picker[hidden] { display: none; }
+  .class-card {
+    --class-color: var(--accent);
+    display: flex; flex-direction: column; gap: 5px; width: 100%; text-align: left;
+    font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line);
+    border-left: 3px solid var(--class-color); border-radius: 10px; padding: 9px 12px; cursor: pointer;
+    transition: background 120ms, border-color 120ms, transform 120ms;
+  }
+  .class-card:hover, .class-card:focus-visible, .class-card[aria-pressed="true"] { background: #1b2130; border-color: var(--class-color); outline: none; }
+  .class-card[aria-pressed="true"] { box-shadow: 0 0 0 1px var(--class-color); }
+  .class-name { font-weight: 700; font-size: 14px; color: var(--class-color); }
+  .class-benefits { display: flex; flex-direction: column; gap: 2px; color: var(--muted); font-size: 11px; line-height: 1.35; }
+  .class-benefit::before { content: "•"; margin-right: 6px; color: var(--class-color); }
+  .class-summary { min-height: 16px; font-size: 11px !important; }
+  .class-panel-value { font-size: 14px; font-weight: 700; }
+  .class-panel-note, .floor-status { font-size: 11px; line-height: 1.45; color: var(--muted); margin: 4px 0 0; }
   .perk-overlay { gap: 10px; background: rgba(7, 8, 12, 0.9); }
   .perk-overlay h2 { font-size: 22px; }
   .perk-cards { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 300px; }
@@ -87,8 +104,15 @@
     body { padding: 12px; }
     .game { grid-template-areas: "hold next" "board board"; grid-template-columns: 1fr auto; gap: 10px; }
     .side { min-width: 0; gap: 10px; }
-    .hold-col { flex-direction: row; }
-    .hold-col .panel { flex: 1; }
+    .hold-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .hold-col .panel { min-width: 0; }
+    .hold-col > section[aria-label="Stats"] {
+      grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px;
+    }
+    .hold-col .stat + .stat { margin-top: 0; }
+    .hold-col .stat-value { font-size: 15px; }
+    .hold-col .stat .label { font-size: 9px; letter-spacing: 0.08em; }
+    .class-panel, .floor-panel { display: none; }
     .next-col .controls-panel { display: none; }
     .board-wrap { justify-self: center; }
     .keys-panel, .perks-panel { display: none; }
@@ -111,6 +135,15 @@
         <div class="stat"><span class="label" style="margin:0">Lines</span><span class="stat-value" id="lines">0</span></div>
         <div class="stat"><span class="label" style="margin:0">Best</span><span class="stat-value" id="best">0</span></div>
       </section>
+      <section class="panel class-panel" aria-label="Selected class">
+        <p class="label">Class</p>
+        <div class="class-panel-value" id="class-name">Choose before play</div>
+        <p class="class-panel-note" id="class-note">Each class changes your run.</p>
+      </section>
+      <section class="panel floor-panel" aria-label="Floor conditions">
+        <p class="label">Floor conditions</p>
+        <p class="floor-status" id="floor-status">No active conditions</p>
+      </section>
       <section class="panel perks-panel" aria-label="Active perks">
         <p class="label">Perks</p>
         <ul class="perk-list" id="perk-list"></ul>
@@ -121,9 +154,23 @@
     <div class="board-wrap">
       <canvas id="board" aria-label="Tetris playfield" role="img"></canvas>
       <div class="overlay" id="overlay">
-        <h2 id="ov-title">TETRIS</h2>
-        <p id="ov-text">Clear lines. Stack smart. Don&apos;t top out.</p>
-        <button class="btn" id="ov-btn" type="button">Start game</button>
+        <h2 id="ov-title">CHOOSE YOUR CLASS</h2>
+        <p id="ov-text" class="class-summary">Select a class before starting your run.</p>
+        <div class="class-picker" id="class-picker" role="group" aria-label="Choose a Tetris class">
+          <button class="class-card" type="button" data-class="seer" style="--class-color:#22d3ee" aria-pressed="false">
+            <span class="class-name">Seer</span>
+            <span class="class-benefits"><span class="class-benefit">Fog floors every 4 levels instead of 2</span><span class="class-benefit">Tetris clears all fog</span><span class="class-benefit">See invisible pieces</span></span>
+          </button>
+          <button class="class-card" type="button" data-class="turt" style="--class-color:#22c55e" aria-pressed="false">
+            <span class="class-name">Turt</span>
+            <span class="class-benefits"><span class="class-benefit">Slower piece fall</span><span class="class-benefit">Perfect clears earn bonus score</span><span class="class-benefit">+15 seconds on timed floors</span></span>
+          </button>
+          <button class="class-card" type="button" data-class="rush" style="--class-color:#f97316" aria-pressed="false">
+            <span class="class-name">Rush</span>
+            <span class="class-benefits"><span class="class-benefit">Easy I, O, J and L pieces; faster fall</span><span class="class-benefit">Double combo rewards</span><span class="class-benefit">Score scales with speed</span></span>
+          </button>
+        </div>
+        <button class="btn" id="ov-btn" type="button" hidden>Start game</button>
       </div>
       <div class="overlay perk-overlay" id="perk-overlay" role="dialog" aria-modal="true" aria-labelledby="perk-title" hidden>
         <h2 id="perk-title">LEVEL UP</h2>
@@ -179,7 +226,7 @@
     T: [[0,1,0],[1,1,1],[0,0,0]],
     Z: [[1,1,0],[0,1,1],[0,0,0]],
   };
-  const COLORS = { I: "#22d3ee", J: "#3b82f6", L: "#f97316", O: "#facc15", S: "#22c55e", T: "#a855f7", Z: "#ef4444" };
+  const COLORS = { I: "#22d3ee", J: "#3b82f6", L: "#f97316", O: "#facc15", S: "#22c55e", T: "#a855f7", Z: "#ef4444", G: "#64748b" };
   const TYPES = Object.keys(SHAPES);
 
   const rotateCW = (m) => m.map((row, r) => row.map((_, c) => m[m.length - 1 - c][r]));
@@ -209,8 +256,17 @@
   const boardCv = $("board"), holdCv = $("hold"), nextCv = $("next");
   const bctx = boardCv.getContext("2d"), hctx = holdCv.getContext("2d"), nctx = nextCv.getContext("2d");
   const overlay = $("overlay"), ovTitle = $("ov-title"), ovText = $("ov-text"), ovBtn = $("ov-btn");
+  const classPicker = $("class-picker"), classNameEl = $("class-name"), classNoteEl = $("class-note");
+  const floorStatusEl = $("floor-status");
   const perkOverlay = $("perk-overlay"), perkTitle = $("perk-title"), perkCards = $("perk-cards");
   const perkList = $("perk-list"), perkEmpty = $("perk-empty"), eraseBtn = $("erase-btn"), toastEl = $("toast");
+
+  const CLASS_INFO = {
+    seer: { name: "Seer", color: "#22d3ee", note: "Reads the fog and reveals invisible pieces." },
+    turt: { name: "Turt", color: "#22c55e", note: "Slower falls, more time, and perfect-clear bonuses." },
+    rush: { name: "Rush", color: "#f97316", note: "Fast drops, easier pieces, bigger combo scores." },
+  };
+  let selectedClass = null;
 
   const PERKS = [
     { id: "slow", name: "Slow Time", color: "#22d3ee", desc: "Pieces fall 25% slower.", apply: () => { S.mods.gravity *= 1.25; } },
@@ -247,6 +303,8 @@
       clearing: null, status: "ready",
       mods: { gravity: 1, score: 1, lockBonus: 0, erasers: 0, lives: 0 },
       perkCounts: {}, offer: [], pendingPerk: false,
+      playerClass: selectedClass, pieceCount: 0, combo: 0,
+      timedFloor: null, fogTimer: 0,
     };
   }
 
@@ -276,7 +334,9 @@
   function refillQueue() {
     while (S.queue.length < 6) {
       if (!S.bag.length) {
-        S.bag = TYPES.slice();
+        S.bag = S.playerClass === "rush"
+          ? ["I", "I", "I", "O", "O", "O", "J", "J", "L", "L"]
+          : TYPES.slice();
         for (let i = S.bag.length - 1; i > 0; i--) {
           const j = Math.floor(Math.random() * (i + 1));
           [S.bag[i], S.bag[j]] = [S.bag[j], S.bag[i]];
@@ -300,7 +360,11 @@
   function spawn(type) {
     if (!type) { type = S.queue.shift(); refillQueue(); }
     const n = SHAPES[type].length;
-    S.current = { type, rot: 0, x: Math.floor((COLS - n) / 2), y: type === "I" ? -1 : 0 };
+    S.pieceCount++;
+    S.current = {
+      type, rot: 0, x: Math.floor((COLS - n) / 2), y: type === "I" ? -1 : 0,
+      invisible: S.pieceCount % 8 === 0,
+    };
     S.dropTimer = 0; S.lockTimer = 0; S.lockResets = 0;
     if (collides(type, 0, S.current.x, S.current.y)) {
       if (!useLife() || collides(type, 0, S.current.x, S.current.y)) gameOver();
@@ -370,19 +434,50 @@
     const full = [];
     for (let r = 0; r < ROWS; r++) if (S.board[r].every(Boolean)) full.push(r);
     if (full.length) {
-      S.score += Math.round(LINE_SCORES[full.length] * S.level * S.mods.score);
+      S.combo = S.combo > 0 ? S.combo + 1 : 1;
+      const speedBonus = S.playerClass === "rush" ? 1 + Math.max(0, (1000 - gravityInterval()) / 1000) : 1;
+      const comboBonus = 1 + Math.max(0, S.combo - 1) * 0.25 * (S.playerClass === "rush" ? 2 : 1);
+      S.score += Math.round(LINE_SCORES[full.length] * S.level * S.mods.score * speedBonus * comboBonus);
       S.lines += full.length;
       const prevLevel = S.level;
       S.level = Math.floor(S.lines / 10) + 1;
-      if (S.level > prevLevel) S.pendingPerk = true;
+      if (S.level > prevLevel) {
+        S.pendingPerk = true;
+        startFloorConditions(S.level);
+      }
+      if (S.playerClass === "seer" && full.length === 4) S.fogTimer = 0;
       S.clearing = { rows: full, t: 0 };
     } else {
+      S.combo = 0;
       spawn();
     }
     updateStats();
   }
 
-  const gravityInterval = () => Math.pow(0.8 - (S.level - 1) * 0.007, S.level - 1) * 1000 * S.mods.gravity;
+  function startFloorConditions(level) {
+    if (level % 3 === 0) {
+      const extraTime = S.playerClass === "turt" ? 15000 : 0;
+      S.timedFloor = { remaining: 45000 + extraTime };
+      toast(S.playerClass === "turt" ? "Timed floor · 60 seconds" : "Timed floor · 45 seconds");
+    }
+    const fogCadence = S.playerClass === "seer" ? 4 : 2;
+    if (level > 1 && level % fogCadence === 0) {
+      S.fogTimer = 30000;
+      if (level % 3 !== 0) toast("Fog floor · clear a Tetris to reveal the board");
+    }
+  }
+
+  function addTimedFloorRow() {
+    const overflow = S.board[0].some(Boolean);
+    S.board.shift();
+    const row = Array(COLS).fill("G");
+    row[Math.floor(Math.random() * COLS)] = null;
+    S.board.push(row);
+    if (overflow && !useLife()) gameOver();
+    else if (overflow) updateStats();
+  }
+
+  const gravityInterval = () => Math.pow(0.8 - (S.level - 1) * 0.007, S.level - 1) * 1000 * S.mods.gravity * (S.playerClass === "rush" ? 0.65 : S.playerClass === "turt" ? 1.4 : 1);
   const lockDelay = () => LOCK_DELAY + S.mods.lockBonus;
 
   // ---------- perks ----------
@@ -475,7 +570,7 @@
       return;
     }
     if (e.code === "KeyP" || e.code === "Escape") { togglePause(); e.preventDefault(); return; }
-    if (e.code === "Enter" && S.status !== "playing") { primaryAction(); e.preventDefault(); return; }
+    if (e.code === "Enter" && S.status !== "playing" && !e.target.closest(".class-card")) { primaryAction(); e.preventDefault(); return; }
     const act = KEYMAP[e.code];
     if (!act) return;
     e.preventDefault();
@@ -495,14 +590,48 @@
   });
 
   // ---------- flow ----------
+  function selectClass(classId) {
+    if (!CLASS_INFO[classId]) return;
+    selectedClass = classId;
+    document.querySelectorAll(".class-card").forEach((button) => {
+      button.setAttribute("aria-pressed", String(button.dataset.class === classId));
+    });
+    const info = CLASS_INFO[classId];
+    ovBtn.hidden = false;
+    ovBtn.textContent = `Start as ${info.name}`;
+    ovText.textContent = info.note;
+    classNameEl.textContent = info.name;
+    classNameEl.style.color = info.color;
+    classNoteEl.textContent = info.note;
+  }
+
+  function showClassPicker() {
+    S.status = "ready";
+    perkOverlay.hidden = true;
+    ovTitle.textContent = "CHOOSE YOUR CLASS";
+    ovText.textContent = "Select a class before starting your run.";
+    classPicker.hidden = false;
+    ovBtn.hidden = !selectedClass;
+    ovBtn.textContent = selectedClass ? `Start as ${CLASS_INFO[selectedClass].name}` : "Choose a class";
+    overlay.hidden = false;
+    document.querySelectorAll(".class-card").forEach((button) => {
+      button.setAttribute("aria-pressed", String(button.dataset.class === selectedClass));
+    });
+    (selectedClass ? ovBtn : classPicker.querySelector(".class-card"))?.focus({ preventScroll: true });
+  }
+
   function startGame() {
+    if (!selectedClass) { showClassPicker(); return; }
     S = newState();
+    S.playerClass = selectedClass;
     refillQueue();
     S.status = "playing";
     spawn();
     updateStats();
     overlay.hidden = true;
+    classPicker.hidden = true;
     perkOverlay.hidden = true;
+    updateFloorStatus();
   }
 
   function togglePause() {
@@ -528,21 +657,46 @@
 
   function showOverlay(title, text, btn) {
     ovTitle.textContent = title; ovText.textContent = text; ovBtn.textContent = btn;
+    ovBtn.hidden = false;
+    classPicker.hidden = true;
     overlay.hidden = false;
     ovBtn.focus({ preventScroll: true });
   }
 
   function primaryAction() {
     if (S.status === "paused") togglePause();
-    else startGame();
+    else if (S.status === "over") {
+      selectedClass = null;
+      classNameEl.textContent = "Choose before play";
+      classNameEl.style.color = "";
+      classNoteEl.textContent = "Each class changes your run.";
+      showClassPicker();
+    } else startGame();
   }
   ovBtn.addEventListener("click", primaryAction);
+  document.querySelectorAll(".class-card").forEach((button) => {
+    button.addEventListener("click", () => selectClass(button.dataset.class));
+  });
+
+  function updateFloorStatus() {
+    if (!S) return;
+    const conditions = [];
+    if (S.timedFloor) conditions.push(`Timed floor ${Math.max(0, Math.ceil(S.timedFloor.remaining / 1000))}s`);
+    if (S.fogTimer > 0) conditions.push(`Fog ${Math.ceil(S.fogTimer / 1000)}s`);
+    floorStatusEl.textContent = conditions.join(" · ") || "No active conditions";
+  }
 
   function updateStats() {
     $("score").textContent = S.score.toLocaleString();
     $("level").textContent = S.level;
     $("lines").textContent = S.lines;
     $("best").textContent = Math.max(best, S.score).toLocaleString();
+    if (S.playerClass) {
+      const info = CLASS_INFO[S.playerClass];
+      classNameEl.textContent = info.name;
+      classNameEl.style.color = info.color;
+      classNoteEl.textContent = info.note;
+    }
 
     const owned = Object.keys(S.perkCounts);
     perkEmpty.hidden = owned.length > 0;
@@ -575,15 +729,34 @@
     if (S.clearing) {
       S.clearing.t += dt;
       if (S.clearing.t >= CLEAR_MS) {
-        const set = new Set(S.clearing.rows);
+          const set = new Set(S.clearing.rows);
         S.board = S.board.filter((_, r) => !set.has(r));
         while (S.board.length < ROWS) S.board.unshift(Array(COLS).fill(null));
         S.clearing = null;
+        const perfectClear = S.board.every((row) => row.every((cell) => !cell));
+        if (perfectClear && S.playerClass === "turt") {
+          const bonus = 1000 * S.level;
+          S.score += bonus;
+          toast(`Perfect clear +${bonus.toLocaleString()}`);
+        }
         if (S.pendingPerk) { S.pendingPerk = false; openPerks(); }
         else spawn();
+        updateStats();
       }
       return;
     }
+    if (S.fogTimer > 0) S.fogTimer = Math.max(0, S.fogTimer - dt);
+    if (S.timedFloor) {
+      S.timedFloor.remaining -= dt;
+      if (S.timedFloor.remaining <= 0) {
+        addTimedFloorRow();
+        const extraTime = S.playerClass === "turt" ? 15000 : 0;
+        S.timedFloor.remaining = 45000 + extraTime;
+        if (S.status === "over") return;
+        toast("Timed floor shifted up");
+      }
+    }
+    updateFloorStatus();
     if (!S.current) return;
 
     if (input.hDir) {
@@ -646,8 +819,18 @@
       for (const r of S.clearing.rows) bctx.fillRect(0, r * cell, w, cell);
     }
 
+    if (S.fogTimer > 0) {
+      const fogOpacity = Math.min(0.48, 0.3 + 0.18 * Math.sin(performance.now() / 800));
+      const fog = bctx.createLinearGradient(0, 0, 0, h);
+      fog.addColorStop(0, `rgba(137, 160, 184, ${fogOpacity * 0.55})`);
+      fog.addColorStop(0.5, `rgba(137, 160, 184, ${fogOpacity})`);
+      fog.addColorStop(1, `rgba(137, 160, 184, ${fogOpacity * 0.7})`);
+      bctx.fillStyle = fog;
+      bctx.fillRect(0, 0, w, h);
+    }
+
     const p = S.current;
-    if (p) {
+    if (p && (!p.invisible || S.playerClass === "seer")) {
       const m = ROT[p.type][p.rot];
       let gy = p.y;
       while (!collides(p.type, p.rot, p.x, gy + 1)) gy++;
