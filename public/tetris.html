@@ -65,6 +65,7 @@
   .class-summary { min-height: 16px; font-size: 11px !important; }
   .class-panel-value { font-size: 14px; font-weight: 700; }
   .class-panel-note, .floor-status { font-size: 11px; line-height: 1.45; color: var(--muted); margin: 4px 0 0; }
+  .boss-status { color: #fb7185; font-weight: 700; }
   .perk-overlay { gap: 10px; background: rgba(7, 8, 12, 0.9); }
   .perk-overlay h2 { font-size: 22px; }
   .perk-cards { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 300px; }
@@ -102,6 +103,7 @@
   .touch .wide { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
   @media (max-width: 640px) {
     body { padding: 12px; }
+    h1 { max-width: calc(100vw - 24px); font-size: 12px; letter-spacing: 0.14em; line-height: 1.4; text-align: center; }
     .game { grid-template-areas: "hold next" "board board"; grid-template-columns: 1fr auto; gap: 10px; }
     .side { min-width: 0; gap: 10px; }
     .hold-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -122,7 +124,7 @@
 </style>
 </head>
 <body>
-  <h1>Tetris</h1>
+  <h1 id="game-title">Tetris</h1>
   <main class="game">
     <div class="side hold-col">
       <section class="panel" aria-label="Held piece">
@@ -131,7 +133,7 @@
       </section>
       <section class="panel" aria-label="Stats">
         <div class="stat"><span class="label" style="margin:0">Score</span><span class="stat-value" id="score">0</span></div>
-        <div class="stat"><span class="label" style="margin:0">Level</span><span class="stat-value" id="level">1</span></div>
+        <div class="stat"><span class="label" style="margin:0">Stage</span><span class="stat-value" id="level">1</span></div>
         <div class="stat"><span class="label" style="margin:0">Lines</span><span class="stat-value" id="lines">0</span></div>
         <div class="stat"><span class="label" style="margin:0">Best</span><span class="stat-value" id="best">0</span></div>
       </section>
@@ -147,7 +149,7 @@
       <section class="panel perks-panel" aria-label="Active perks">
         <p class="label">Perks</p>
         <ul class="perk-list" id="perk-list"></ul>
-        <p class="perk-empty" id="perk-empty">Clear a level to earn one.</p>
+        <p class="perk-empty" id="perk-empty">Clear a stage or boss to earn a perk.</p>
       </section>
     </div>
 
@@ -173,8 +175,8 @@
         <button class="btn" id="ov-btn" type="button" hidden>Start game</button>
       </div>
       <div class="overlay perk-overlay" id="perk-overlay" role="dialog" aria-modal="true" aria-labelledby="perk-title" hidden>
-        <h2 id="perk-title">LEVEL UP</h2>
-        <p>Choose a perk</p>
+        <h2 id="perk-title" tabindex="-1">LEVEL UP</h2>
+        <p id="perk-subtitle">Choose a perk</p>
         <div class="perk-cards" id="perk-cards"></div>
       </div>
       <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -195,6 +197,7 @@
           <li><kbd>Z</kbd> Rotate left</li>
           <li><kbd>C</kbd> <kbd>Shift</kbd> Hold</li>
           <li><kbd>E</kbd> Erase row</li>
+          <li><kbd>B</kbd> Use bomb</li>
           <li><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> Pick perk</li>
           <li><kbd>P</kbd> <kbd>Esc</kbd> Pause</li>
         </ul>
@@ -210,11 +213,13 @@
     <button type="button" data-act="hard" class="wide" aria-label="Hard drop">Drop</button>
     <button type="button" data-act="hold" class="wide" aria-label="Hold piece">Hold</button>
     <button type="button" data-act="erase" class="wide" id="erase-btn" aria-label="Erase bottom row" hidden>Erase</button>
+    <button type="button" data-act="bomb" class="wide" id="bomb-btn" aria-label="Use bomb" hidden>Bomb</button>
   </div>
 
 <script>
 (() => {
-  const COLS = 10, ROWS = 20;
+  const BASE_COLS = 10, ROWS = 20;
+  let COLS = BASE_COLS;
   const DAS = 140, ARR = 40, SOFT_INTERVAL = 35, LOCK_DELAY = 500, MAX_LOCK_RESETS = 15, CLEAR_MS = 220;
 
   const SHAPES = {
@@ -236,6 +241,8 @@
     for (let i = 1; i < 4; i++) s.push(rotateCW(s[i - 1]));
     ROT[t] = s;
   }
+  ROT.B = [[[1]], [[1]], [[1]], [[1]]];
+  COLORS.B = "#fb7185";
 
   // SRS kick data, (x, y) with y pointing up
   const KICKS_JLSTZ = {
@@ -259,7 +266,8 @@
   const classPicker = $("class-picker"), classNameEl = $("class-name"), classNoteEl = $("class-note");
   const floorStatusEl = $("floor-status");
   const perkOverlay = $("perk-overlay"), perkTitle = $("perk-title"), perkCards = $("perk-cards");
-  const perkList = $("perk-list"), perkEmpty = $("perk-empty"), eraseBtn = $("erase-btn"), toastEl = $("toast");
+  const perkList = $("perk-list"), perkEmpty = $("perk-empty"), eraseBtn = $("erase-btn"), bombBtn = $("bomb-btn"), toastEl = $("toast");
+  const perkSubtitle = $("perk-subtitle"), gameTitleEl = $("game-title");
 
   const CLASS_INFO = {
     seer: { name: "Seer", color: "#22d3ee", note: "Reads the fog and reveals invisible pieces." },
@@ -277,7 +285,17 @@
     { id: "demolish", name: "Demolition", color: "#ef4444", desc: "Instantly clear the bottom 4 rows.", apply: () => { removeBottomRows(4); } },
     { id: "life", name: "Second Chance", color: "#a855f7", desc: "Survive one top-out. Clears the bottom 8 rows.", apply: () => { S.mods.lives++; } },
   ];
-  const PERK_BY_ID = Object.fromEntries(PERKS.map((p) => [p.id, p]));
+  const BOSS_PERKS = [
+    { id: "boss-score", name: "Score x2", color: "#facc15", desc: "All score gains are doubled for the rest of this run.", apply: () => { S.bossPerks.doubleScore = true; } },
+    { id: "board-widen", name: "Wider Board", color: "#38bdf8", desc: "Add two columns to the playfield.", apply: () => { COLS += 2; S.board = S.board.map((row) => [null, ...row, null]); resize(); } },
+    { id: "fog-immunity", name: "Fog Immunity", color: "#a3e635", desc: "Fog can no longer cover the board.", apply: () => { S.bossPerks.fogImmune = true; S.fogTimer = 0; } },
+    { id: "bomb-piece", name: "Bomb Piece", color: "#fb7185", desc: "Every fifth piece is a bomb that blasts nearby blocks.", apply: () => { S.bossPerks.bombEveryFive = true; } },
+    { id: "boss-revive", name: "Revive Once", color: "#c084fc", desc: "Survive one top-out and clear the bottom eight rows.", apply: () => { if (!S.bossPerks.reviveUsed) S.bossPerks.reviveAvailable = true; } },
+    { id: "triple-tspin", name: "T-Spin ×3", color: "#f472b6", desc: "T-spin line clears score triple points.", apply: () => { S.bossPerks.tripleTSpin = true; } },
+    { id: "second-wind", name: "Second Wind", color: "#4ade80", desc: "Refresh one revive at the start of every stage.", apply: () => { S.bossPerks.secondWind = true; S.mods.lives = Math.max(S.mods.lives, 1); } },
+    { id: "floor-bomb", name: "Free Floor Bomb", color: "#f97316", desc: "Gain one bomb at the start of every stage.", apply: () => { S.bossPerks.freeBombs++; S.mods.bombs++; } },
+  ];
+  const PERK_BY_ID = Object.fromEntries([...PERKS, ...BOSS_PERKS].map((p) => [p.id, p]));
 
   let toastTimer = 0;
   function toast(msg) {
@@ -293,16 +311,20 @@
 
   let S; // game state
   let cell = 30;
+  const isBossStage = (stage = S?.level || 1) => stage % 3 === 0;
+  const classAbilityEnabled = (classId) => S?.playerClass === classId && !isBossStage();
+  const stageLineTarget = (stage = S?.level || 1) => isBossStage(stage) ? 15 : 10;
 
   function newState() {
     return {
       board: Array.from({ length: ROWS }, () => Array(COLS).fill(null)),
       bag: [], queue: [], current: null, hold: null, canHold: true,
-      score: 0, lines: 0, level: 1,
+      score: 0, lines: 0, level: 1, stageLines: 0,
       dropTimer: 0, lockTimer: 0, lockResets: 0,
       clearing: null, status: "ready",
-      mods: { gravity: 1, score: 1, lockBonus: 0, erasers: 0, lives: 0 },
-      perkCounts: {}, offer: [], pendingPerk: false,
+      mods: { gravity: 1, score: 1, lockBonus: 0, erasers: 0, lives: 0, bombs: 0 },
+      bossPerks: { doubleScore: false, fogImmune: false, bombEveryFive: false, reviveAvailable: false, reviveUsed: false, tripleTSpin: false, secondWind: false, freeBombs: 0 },
+      perkCounts: {}, offer: [], offerType: null, pendingPerk: false, pendingBossPerk: false,
       playerClass: selectedClass, pieceCount: 0, combo: 0,
       timedFloor: null, fogTimer: 0,
     };
@@ -316,11 +338,46 @@
   }
 
   function useLife() {
+    if (S.bossPerks.reviveAvailable) {
+      S.bossPerks.reviveAvailable = false;
+      S.bossPerks.reviveUsed = true;
+      removeBottomRows(8);
+      toast("Boss revive used");
+      return true;
+    }
     if (S.mods.lives <= 0) return false;
     S.mods.lives--;
     removeBottomRows(8);
     toast("Second Chance used");
     return true;
+  }
+
+  function awardScore(points, multiplier = 1) {
+    const total = Math.round(points * multiplier * (S.bossPerks.doubleScore ? 2 : 1));
+    S.score += total;
+    return total;
+  }
+
+  function detonateBombAt(x, y) {
+    let destroyed = 0;
+    for (let row = Math.max(0, y - 1); row <= Math.min(ROWS - 1, y + 1); row++) {
+      for (let col = Math.max(0, x - 1); col <= Math.min(COLS - 1, x + 1); col++) {
+        if (S.board[row][col]) { S.board[row][col] = null; destroyed++; }
+      }
+    }
+    if (destroyed) awardScore(destroyed * 20 * S.level);
+    return destroyed;
+  }
+
+  function useBomb() {
+    if (S.mods.bombs <= 0 || !S.current || S.status !== "playing") return;
+    S.mods.bombs--;
+    const p = S.current;
+    let landingY = p.y;
+    while (!collides(p.type, p.rot, p.x, landingY + 1)) landingY++;
+    const destroyed = detonateBombAt(p.x, landingY);
+    toast(destroyed ? `Bomb cleared ${destroyed} blocks` : "Bomb used");
+    updateStats();
   }
 
   function useEraser() {
@@ -334,9 +391,10 @@
   function refillQueue() {
     while (S.queue.length < 6) {
       if (!S.bag.length) {
-        S.bag = S.playerClass === "rush"
-          ? ["I", "I", "I", "O", "O", "O", "J", "J", "L", "L"]
-          : TYPES.slice();
+      S.bag = classAbilityEnabled("rush")
+        ? ["I", "I", "I", "O", "O", "O", "J", "J", "L", "L"]
+        : TYPES.slice();
+
         for (let i = S.bag.length - 1; i > 0; i--) {
           const j = Math.floor(Math.random() * (i + 1));
           [S.bag[i], S.bag[j]] = [S.bag[j], S.bag[i]];
@@ -358,12 +416,15 @@
   }
 
   function spawn(type) {
-    if (!type) { type = S.queue.shift(); refillQueue(); }
-    const n = SHAPES[type].length;
+    if (!type) {
+      type = S.bossPerks.bombEveryFive && (S.pieceCount + 1) % 5 === 0 ? "B" : S.queue.shift();
+      refillQueue();
+    }
+    const n = ROT[type][0].length;
     S.pieceCount++;
     S.current = {
       type, rot: 0, x: Math.floor((COLS - n) / 2), y: type === "I" ? -1 : 0,
-      invisible: S.pieceCount % 8 === 0, fadeProgress: 0,
+      invisible: S.pieceCount % 8 === 0, fadeProgress: 0, rotatedSinceMove: false,
     };
     S.dropTimer = 0; S.lockTimer = 0; S.lockResets = 0;
     if (collides(type, 0, S.current.x, S.current.y)) {
@@ -382,7 +443,7 @@
     const p = S.current;
     if (collides(p.type, p.rot, p.x + dx, p.y + dy)) return false;
     p.x += dx; p.y += dy;
-    if (dx) afterManipulation();
+    if (dx) { p.rotatedSinceMove = false; afterManipulation(); }
     return true;
   }
 
@@ -393,17 +454,24 @@
     const kicks = (p.type === "I" ? KICKS_I : KICKS_JLSTZ)["" + p.rot + to];
     for (const [kx, ky] of kicks) {
       if (!collides(p.type, to, p.x + kx, p.y - ky)) {
-        p.x += kx; p.y -= ky; p.rot = to;
+        p.x += kx; p.y -= ky; p.rot = to; p.rotatedSinceMove = true;
         afterManipulation();
         return;
       }
     }
   }
 
+  function isTSpin(p) {
+    if (p.type !== "T" || !p.rotatedSinceMove) return false;
+    const corners = [[p.x, p.y], [p.x + 2, p.y], [p.x, p.y + 2], [p.x + 2, p.y + 2]];
+    const occupied = corners.filter(([x, y]) => x < 0 || x >= COLS || y >= ROWS || (y >= 0 && S.board[y][x]));
+    return occupied.length >= 3;
+  }
+
   function hardDrop() {
     let d = 0;
     while (tryMove(0, 1)) d++;
-    S.score += d * 2;
+    awardScore(d * 2);
     lock();
   }
 
@@ -417,12 +485,14 @@
 
   function lock() {
     const p = S.current, m = ROT[p.type][p.rot];
+    const classAbilitiesWereEnabled = !isBossStage();
+    const tSpin = isTSpin(p);
     let toppedOut = false;
     for (let r = 0; r < m.length; r++) for (let c = 0; c < m.length; c++) {
       if (!m[r][c]) continue;
       const by = p.y + r;
       if (by < 0) toppedOut = true;
-      else S.board[by][p.x + c] = p.type;
+      else if (p.type !== "B") S.board[by][p.x + c] = p.type;
     }
     S.current = null;
     S.canHold = true;
@@ -430,23 +500,29 @@
       if (useLife()) { spawn(); updateStats(); } else gameOver();
       return;
     }
+    if (p.type === "B") detonateBombAt(p.x, p.y);
 
     const full = [];
     for (let r = 0; r < ROWS; r++) if (S.board[r].every(Boolean)) full.push(r);
     if (full.length) {
       S.combo = S.combo > 0 ? S.combo + 1 : 1;
-      const speedBonus = S.playerClass === "rush" ? 1 + Math.max(0, (1000 - gravityInterval()) / 1000) : 1;
-      const comboBonus = 1 + Math.max(0, S.combo - 1) * 0.25 * (S.playerClass === "rush" ? 2 : 1);
-      S.score += Math.round(LINE_SCORES[full.length] * S.level * S.mods.score * speedBonus * comboBonus);
+      const rushActive = classAbilityEnabled("rush");
+      const speedBonus = rushActive ? 1 + Math.max(0, (1000 - gravityInterval()) / 1000) : 1;
+      const comboBonus = 1 + Math.max(0, S.combo - 1) * 0.25 * (rushActive ? 2 : 1);
+      const spinBonus = S.bossPerks.tripleTSpin && tSpin ? 3 : 1;
+      awardScore(LINE_SCORES[full.length] * S.level * S.mods.score * speedBonus * comboBonus, spinBonus);
       S.lines += full.length;
-      const prevLevel = S.level;
-      S.level = Math.floor(S.lines / 10) + 1;
-      if (S.level > prevLevel) {
-        S.pendingPerk = true;
+      S.stageLines += full.length;
+      if (S.stageLines >= stageLineTarget()) {
+        const clearedStage = S.level;
+        S.level++;
+        S.stageLines = 0;
+        if (isBossStage(clearedStage)) S.pendingBossPerk = true;
+        else S.pendingPerk = true;
         startFloorConditions(S.level);
       }
-      if (S.playerClass === "seer" && full.length === 4) S.fogTimer = 0;
-      S.clearing = { rows: full, t: 0 };
+      if (classAbilityEnabled("seer") && full.length === 4) S.fogTimer = 0;
+      S.clearing = { rows: full, t: 0, classAbilitiesWereEnabled };
     } else {
       S.combo = 0;
       spawn();
@@ -455,16 +531,25 @@
   }
 
   function startFloorConditions(level) {
-    if (level % 3 === 0) {
-      const extraTime = S.playerClass === "turt" ? 15000 : 0;
-      S.timedFloor = { remaining: 45000 + extraTime };
-      toast(S.playerClass === "turt" ? "Timed floor · 60 seconds" : "Timed floor · 45 seconds");
+    if (S.playerClass === "rush") {
+      S.bag = [];
+      S.queue = [];
+      refillQueue();
     }
-    const fogCadence = S.playerClass === "seer" ? 4 : 2;
-    if (level > 1 && level % fogCadence === 0) {
+    if (S.bossPerks.secondWind) S.mods.lives = Math.max(S.mods.lives, 1);
+    if (S.bossPerks.freeBombs) S.mods.bombs += S.bossPerks.freeBombs;
+    if (level % 3 === 0) {
+      const extraTime = classAbilityEnabled("turt") ? 15000 : 0;
+      S.timedFloor = { remaining: 45000 + extraTime };
+      toast(classAbilityEnabled("turt") ? "Timed floor · 60 seconds" : "Timed floor · 45 seconds");
+    }
+    const fogCadence = classAbilityEnabled("seer") ? 4 : 2;
+    if (!S.bossPerks.fogImmune && level > 1 && level % fogCadence === 0) {
       S.fogTimer = 30000;
       if (level % 3 !== 0) toast("Fog floor · clear a Tetris to reveal the board");
     }
+    updateFloorStatus();
+    updateStats();
   }
 
   function addTimedFloorRow() {
@@ -477,21 +562,23 @@
     else if (overflow) updateStats();
   }
 
-  const gravityInterval = () => Math.pow(0.8 - (S.level - 1) * 0.007, S.level - 1) * 1000 * S.mods.gravity * (S.playerClass === "rush" ? 0.65 : S.playerClass === "turt" ? 1.4 : 1);
+  const gravityInterval = () => Math.pow(0.8 - (S.level - 1) * 0.007, S.level - 1) * 1000 * S.mods.gravity * (classAbilityEnabled("rush") ? 0.65 : classAbilityEnabled("turt") ? 1.4 : 1);
   const invisibleFadeDuration = () => Math.max(650, 5000 / (1 + (S.level - 1) * 0.22));
   const lockDelay = () => LOCK_DELAY + S.mods.lockBonus;
 
   // ---------- perks ----------
-  function openPerks() {
+  function openPerks(isBoss = false) {
     S.status = "perk";
+    S.offerType = isBoss ? "boss" : "regular";
     input.left = input.right = input.soft = false; input.hDir = 0;
-    const pool = PERKS.slice();
+    const pool = (isBoss ? BOSS_PERKS : PERKS).slice();
     for (let i = pool.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [pool[i], pool[j]] = [pool[j], pool[i]];
     }
     S.offer = pool.slice(0, 3);
-    perkTitle.textContent = `LEVEL ${S.level}`;
+    perkTitle.textContent = isBoss ? `BOSS CLEARED · STAGE ${S.level - 1}` : `STAGE ${S.level}`;
+    perkSubtitle.textContent = isBoss ? "Choose one boss perk for the rest of your run." : "Choose a perk for your next stage.";
     perkCards.replaceChildren(...S.offer.map((perk, i) => {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -520,7 +607,7 @@
       return btn;
     }));
     perkOverlay.hidden = false;
-    perkCards.firstChild.focus({ preventScroll: true });
+    perkTitle.focus({ preventScroll: true });
   }
 
   function choosePerk(i) {
@@ -529,6 +616,7 @@
     if (!perk) return;
     perk.apply();
     S.perkCounts[perk.id] = (S.perkCounts[perk.id] || 0) + 1;
+    S.offerType = null;
     perkOverlay.hidden = true;
     S.status = "playing";
     toast(perk.name);
@@ -550,6 +638,7 @@
       case "hard": hardDrop(); break;
       case "hold": holdPiece(); break;
       case "erase": useEraser(); break;
+      case "bomb": useBomb(); break;
     }
   }
   function release(act) {
@@ -561,7 +650,7 @@
   const KEYMAP = {
     ArrowLeft: "left", ArrowRight: "right", ArrowDown: "soft", ArrowUp: "rotate",
     KeyX: "rotate", KeyZ: "rotateL", ControlLeft: "rotateL", ControlRight: "rotateL",
-    Space: "hard", KeyC: "hold", ShiftLeft: "hold", ShiftRight: "hold", KeyE: "erase",
+    Space: "hard", KeyC: "hold", ShiftLeft: "hold", ShiftRight: "hold", KeyE: "erase", KeyB: "bomb",
   };
   const PERK_KEYS = { Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2 };
 
@@ -623,6 +712,8 @@
 
   function startGame() {
     if (!selectedClass) { showClassPicker(); return; }
+    COLS = BASE_COLS;
+    resize();
     S = newState();
     S.playerClass = selectedClass;
     refillQueue();
@@ -653,7 +744,7 @@
       try { localStorage.setItem("tetris-best", String(best)); } catch {}
     }
     updateStats();
-    showOverlay("GAME OVER", `Score ${S.score.toLocaleString()} · ${S.lines} lines · Level ${S.level}`, "Play again");
+    showOverlay("GAME OVER", `Score ${S.score.toLocaleString()} · ${S.lines} lines · Stage ${S.level}`, "Play again");
   }
 
   function showOverlay(title, text, btn) {
@@ -681,10 +772,14 @@
 
   function updateFloorStatus() {
     if (!S) return;
-    const conditions = [];
+    const bossStage = isBossStage();
+    const conditions = [`Stage ${S.level}${bossStage ? " · BOSS" : ""} · ${S.stageLines}/${stageLineTarget()} lines`];
+    if (bossStage) conditions.push("Class abilities disabled");
     if (S.timedFloor) conditions.push(`Timed floor ${Math.max(0, Math.ceil(S.timedFloor.remaining / 1000))}s`);
     if (S.fogTimer > 0) conditions.push(`Fog ${Math.ceil(S.fogTimer / 1000)}s`);
-    floorStatusEl.textContent = conditions.join(" · ") || "No active conditions";
+    floorStatusEl.classList.toggle("boss-status", bossStage);
+    floorStatusEl.textContent = conditions.join(" · ");
+    gameTitleEl.textContent = bossStage ? `Boss Stage · ${S.stageLines}/${stageLineTarget()} lines` : "Tetris";
   }
 
   function updateStats() {
@@ -696,8 +791,9 @@
       const info = CLASS_INFO[S.playerClass];
       classNameEl.textContent = info.name;
       classNameEl.style.color = info.color;
-      classNoteEl.textContent = info.note;
+      classNoteEl.textContent = isBossStage() ? "Class abilities disabled during boss stages." : info.note;
     }
+    updateFloorStatus();
 
     const owned = Object.keys(S.perkCounts);
     perkEmpty.hidden = owned.length > 0;
@@ -714,6 +810,14 @@
       val.className = "val";
       val.textContent = id === "eraser" ? `${S.mods.erasers} left`
         : id === "life" ? `${S.mods.lives} left`
+        : id === "floor-bomb" ? `${S.mods.bombs} bombs`
+        : id === "boss-revive" ? (S.bossPerks.reviveAvailable ? "ready" : "used")
+        : id === "board-widen" ? `${COLS} cols`
+        : id === "boss-score" ? "×2 score"
+        : id === "fog-immunity" ? "immune"
+        : id === "bomb-piece" ? "every 5"
+        : id === "triple-tspin" ? "×3"
+        : id === "second-wind" ? "each stage"
         : `×${S.perkCounts[id]}`;
       li.append(name, val);
       return li;
@@ -721,6 +825,8 @@
 
     eraseBtn.hidden = S.mods.erasers <= 0;
     eraseBtn.textContent = `Erase ${S.mods.erasers}`;
+    bombBtn.hidden = S.mods.bombs <= 0;
+    bombBtn.textContent = `Bomb ${S.mods.bombs}`;
   }
 
   // ---------- update ----------
@@ -730,17 +836,19 @@
     if (S.clearing) {
       S.clearing.t += dt;
       if (S.clearing.t >= CLEAR_MS) {
-          const set = new Set(S.clearing.rows);
+          const classAbilitiesWereEnabled = S.clearing.classAbilitiesWereEnabled;
+        const set = new Set(S.clearing.rows);
         S.board = S.board.filter((_, r) => !set.has(r));
         while (S.board.length < ROWS) S.board.unshift(Array(COLS).fill(null));
         S.clearing = null;
         const perfectClear = S.board.every((row) => row.every((cell) => !cell));
-        if (perfectClear && S.playerClass === "turt") {
+        if (perfectClear && classAbilitiesWereEnabled && S.playerClass === "turt") {
           const bonus = 1000 * S.level;
-          S.score += bonus;
-          toast(`Perfect clear +${bonus.toLocaleString()}`);
+          awardScore(bonus);
+          toast(`Perfect clear +${Math.round(bonus * (S.bossPerks.doubleScore ? 2 : 1)).toLocaleString()}`);
         }
-        if (S.pendingPerk) { S.pendingPerk = false; openPerks(); }
+        if (S.pendingBossPerk) { S.pendingBossPerk = false; openPerks(true); }
+        else if (S.pendingPerk) { S.pendingPerk = false; openPerks(); }
         else spawn();
         updateStats();
       }
@@ -751,7 +859,7 @@
       S.timedFloor.remaining -= dt;
       if (S.timedFloor.remaining <= 0) {
         addTimedFloorRow();
-        const extraTime = S.playerClass === "turt" ? 15000 : 0;
+        const extraTime = classAbilityEnabled("turt") ? 15000 : 0;
         S.timedFloor.remaining = 45000 + extraTime;
         if (S.status === "over") return;
         toast("Timed floor shifted up");
@@ -759,7 +867,7 @@
     }
     updateFloorStatus();
     if (!S.current) return;
-    if (S.current.invisible && S.playerClass !== "seer") {
+    if (S.current.invisible && !classAbilityEnabled("seer")) {
       S.current.fadeProgress = Math.min(1, S.current.fadeProgress + dt / invisibleFadeDuration());
     }
 
@@ -775,7 +883,7 @@
     S.dropTimer += dt;
     while (S.dropTimer >= interval) {
       S.dropTimer -= interval;
-      if (!grounded()) { S.current.y++; if (input.soft) { S.score += 1; updateStats(); } }
+      if (!grounded()) { S.current.y++; if (input.soft) { awardScore(1); updateStats(); } }
       else { S.dropTimer = 0; break; }
     }
 
@@ -835,7 +943,7 @@
 
     const p = S.current;
     if (p) {
-      const visibility = p.invisible && S.playerClass !== "seer" ? 1 - p.fadeProgress : 1;
+      const visibility = p.invisible && !classAbilityEnabled("seer") ? 1 - p.fadeProgress : 1;
       const m = ROT[p.type][p.rot];
       let gy = p.y;
       while (!collides(p.type, p.rot, p.x, gy + 1)) gy++;
